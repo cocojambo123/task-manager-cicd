@@ -62,6 +62,8 @@ pipeline {
             steps {
                 echo "Этап 1/2: только модульные тесты Surefire (${env.EXPECTED_UNIT_TESTS} шт.)"
                 bat 'mvn -B -ntp clean test'
+                echo 'Фиксация количества и SHA-256 отчёта Surefire'
+                bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-test-separation.ps1 -Mode record'
             }
         }
 
@@ -74,8 +76,8 @@ pipeline {
         }
 
         /*
-         * Доказательство выполнения условия варианта: Surefire-отчёт остался
-         * с 14 тестами (не 28), Failsafe-отчёт содержит 11 тестов.
+         * Доказательство выполнения условия варианта: Surefire-отчёт не изменился
+         * после этапа интеграционных тестов, Failsafe-отчёт содержит 11 тестов.
          */
         stage('Check Test Separation') {
             steps {
@@ -84,7 +86,7 @@ pipeline {
                  * Вызывается через cmd (bat), чтобы не зависеть от шага powershell,
                  * которому нужен каталог WindowsPowerShell в PATH.
                  */
-                bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-test-separation.ps1'
+                bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-test-separation.ps1 -Mode verify'
             }
         }
 
