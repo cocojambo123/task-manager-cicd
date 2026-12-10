@@ -71,7 +71,7 @@ pipeline {
             steps {
                 echo "Этап 2/2: только интеграционные тесты Failsafe (${env.EXPECTED_IT_TESTS} шт.)"
                 echo 'Модульные тесты на этом этапе пропускаются: -Dskip.unit.tests=true'
-                bat 'mvn -B -ntp verify'
+                bat 'mvn -B -ntp verify "-Dskip.unit.tests=true"'
             }
         }
 
