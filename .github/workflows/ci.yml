@@ -1,0 +1,192 @@
+name: Java Application CI
+
+# --------------------------------------------------
+# События, запускающие Workflow
+# --------------------------------------------------
+on:
+
+  # Запуск при отправке изменений в указанные ветки.
+  push:
+    branches:
+      - main
+      - "feature/**"
+
+  # Запуск при создании или обновлении Pull Request
+  # с целевой веткой main.
+  pull_request:
+    branches:
+      - main
+
+  # Возможность ручного запуска из GitHub UI.
+  workflow_dispatch:
+    inputs:
+      run_docker:
+        description: 'Run optional Docker build'
+        required: true
+        type: boolean
+        default: false
+
+# --------------------------------------------------
+# Минимальные права Workflow
+# --------------------------------------------------
+permissions:
+  contents: read
+
+# --------------------------------------------------
+# Управление параллельными запусками
+# --------------------------------------------------
+concurrency:
+  group: java-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ==================================================
+  # Основное задание: сборка и тестирование
+  # ==================================================
+  verify:
+
+    name: Build, unit and integration tests
+
+    # Используется GitHub-hosted Windows runner.
+    runs-on: windows-latest
+
+    steps:
+
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Show toolchain
+        shell: pwsh
+        run: |
+          java -version
+          mvn -version
+          git --version
+
+      # Maven сам выполняет Surefire (модульные) и Failsafe
+      # (интеграционные) тесты по одному разу в рамках clean verify.
+      - name: Build and verify
+        shell: pwsh
+        run: mvn -B -ntp clean verify
+
+      # ------------------------------------------------
+      # HTML-отчёт модульных тестов
+      # ------------------------------------------------
+      - name: Generate Surefire HTML report
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'target/surefire-reports') {
+            mvn -B -ntp surefire-report:report-only
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          } else {
+            Write-Host 'Surefire reports are absent.'
+          }
+
+      # ------------------------------------------------
+      # Индивидуальное задание № 3, часть 2:
+      # отдельная публикация отчётов Failsafe.
+      # Сначала формируем отдельный HTML-отчёт Failsafe.
+      # ------------------------------------------------
+      - name: Generate Failsafe HTML report
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'target/failsafe-reports') {
+            mvn -B -ntp surefire-report:failsafe-report-only
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          } else {
+            Write-Host 'Failsafe reports are absent.'
+          }
+
+      - name: Generate JaCoCo HTML report
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'target/jacoco.exec') {
+            mvn -B -ntp jacoco:report
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          } else {
+            Write-Host 'JaCoCo execution data is absent.'
+          }
+
+      # ------------------------------------------------
+      # Публикация тестовых и coverage-отчётов.
+      # В этом артефакте остаются только Surefire и JaCoCo:
+      # отчёты Failsafe публикуются отдельным артефактом ниже.
+      # ------------------------------------------------
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-windows
+          path: |
+            target/surefire-reports/**
+            target/site/jacoco/**
+            target/reports/surefire.html
+          if-no-files-found: warn
+          retention-days: 7
+
+      # ------------------------------------------------
+      # Индивидуальное задание № 3, часть 2:
+      # отдельный артефакт с XML- и HTML-отчётами Failsafe.
+      # ------------------------------------------------
+      - name: Upload Failsafe reports separately
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failsafe-reports-windows
+          path: |
+            target/failsafe-reports/**
+            target/reports/failsafe.html
+          if-no-files-found: warn
+          retention-days: 7
+
+      # ------------------------------------------------
+      # Публикация JAR: только при успешном выполнении Job.
+      # ------------------------------------------------
+      - name: Upload executable JAR
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: task-manager-jar
+          path: target/task-manager-cicd-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  # ==================================================
+  # Необязательное задание Docker.
+  # Запускается только при ручном запуске с run_docker = true
+  # и не влияет на обязательную проверку Java-приложения.
+  # ==================================================
+  docker-build:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_docker }}
+    name: Build Docker image
+    needs: verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Download executable JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: task-manager-jar
+          path: .
+
+      - name: Build Docker image
+        run: docker build -t task-manager-cicd:ci .
