@@ -22,7 +22,8 @@ pipeline {
          */
         JAVA_HOME  = 'C:\\Users\\User\\.jdks\\ms-21.0.10'
         MAVEN_HOME = 'C:\\Program Files\\Java\\apache-maven-3.9.12'
-        PATH       = "C:\\Program Files\\Git\\cmd;${env.MAVEN_HOME}\\bin;${env.JAVA_HOME}\\bin;${env.PATH}"
+        WINDOWS_POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0'
+        PATH       = "C:\\Program Files\\Git\\cmd;${env.MAVEN_HOME}\\bin;${env.JAVA_HOME}\\bin;${env.WINDOWS_POWERSHELL};${env.PATH}"
 
         /*
          * Контрольные значения проекта: 14 модульных и 11 интеграционных тестов.
@@ -78,29 +79,12 @@ pipeline {
          */
         stage('Check Test Separation') {
             steps {
-                powershell '''
-                    $unitFiles = @(Get-ChildItem 'target\\surefire-reports\\TEST-*.xml' -ErrorAction SilentlyContinue)
-                    $itFiles   = @(Get-ChildItem 'target\\failsafe-reports\\TEST-*.xml' -ErrorAction SilentlyContinue)
-
-                    if ($unitFiles.Count -eq 0) { throw 'Surefire XML reports not found' }
-                    if ($itFiles.Count -eq 0)   { throw 'Failsafe XML reports not found' }
-
-                    [int]$unit = ($unitFiles | ForEach-Object { ([xml](Get-Content -Raw $_.FullName)).testsuite.tests } | Measure-Object -Sum).Sum
-                    [int]$it   = ($itFiles   | ForEach-Object { ([xml](Get-Content -Raw $_.FullName)).testsuite.tests } | Measure-Object -Sum).Sum
-
-                    Write-Host ("Surefire (unit) tests : {0} (expected {1})" -f $unit, $env:EXPECTED_UNIT_TESTS)
-                    Write-Host ("Failsafe (integration) tests : {0} (expected {1})" -f $it, $env:EXPECTED_IT_TESTS)
-                    Write-Host ("Total tests : {0}" -f ($unit + $it))
-
-                    if ($unit -ne [int]$env:EXPECTED_UNIT_TESTS) {
-                        throw "Unit tests were executed more than once: $unit instead of $($env:EXPECTED_UNIT_TESTS)"
-                    }
-                    if ($it -ne [int]$env:EXPECTED_IT_TESTS) {
-                        throw "Integration tests count mismatch: $it instead of $($env:EXPECTED_IT_TESTS)"
-                    }
-
-                    Write-Host 'OK: unit and integration tests were executed exactly once.'
-                '''
+                /*
+                 * Скрипт лежит в репозитории и читает XML-отчёты обоих наборов.
+                 * Вызывается через cmd (bat), чтобы не зависеть от шага powershell,
+                 * которому нужен каталог WindowsPowerShell в PATH.
+                 */
+                bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-test-separation.ps1'
             }
         }
 
