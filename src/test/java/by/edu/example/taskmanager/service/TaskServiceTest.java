@@ -133,4 +133,12 @@ class TaskServiceTest {
         assertTrue(service.findAll().isEmpty());
         assertThrows(TaskNotFoundException.class, () -> service.findById(created.id()));
     }
+
+    @Test
+    void priorityShouldBeNormal() {
+        // Контролируемый дефект для негативного сценария GitHub Actions:
+        // LOW не равен NORMAL, тест должен упасть.
+        assertEquals(TaskPriority.NORMAL,
+                service.create("Priority check", "", TaskPriority.LOW).priority());
+    }
 }
